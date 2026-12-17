@@ -177,6 +177,11 @@ have_config() {
   return 1
 }
 if [[ ${#sources[@]} -eq 0 && ${#copy_files[@]} -eq 0 ]] && ! have_config; then
+  if [[ -f /opt/phantom/phantom_runner.sh ]]; then
+    # The first version (mcbs-forwarder.service) kept its list in its own
+    # format, so it can't be carried over.
+    die "found the first Phantom setup (mcbs-forwarder.service), whose server list can't be carried over; give the list with -s or -f (see -h)"
+  fi
   die "no server list configured yet; give one with -s or -f (see -h)"
 fi
 
@@ -230,8 +235,8 @@ else
   [[ -n "$proxy_bin" ]] || die "no nethernet-proxy binary found in $asset"
 fi
 
-# Remove the older services this project replaces. Their server lists are
-# carried over below unless new ones were given.
+# Remove the older services this project replaces. The server lists of
+# phantom-lan.service are carried over below unless new ones were given.
 for old in phantom-lan.service mcbs-forwarder.service; do
   if systemctl list-unit-files "$old" 2>/dev/null | grep -q "^$old"; then
     echo "Removing old $old"
@@ -239,6 +244,11 @@ for old in phantom-lan.service mcbs-forwarder.service; do
     rm -f "/lib/systemd/system/$old" "/etc/systemd/system/$old"
   fi
 done
+# Files of the first version (mcbs-forwarder.service).
+if [[ -f /opt/phantom/phantom_runner.sh ]]; then
+  echo "Removing old /opt/phantom"
+  rm -rf /opt/phantom
+fi
 
 mkdir -p "$INSTALL_DIR"
 if [[ -n "$proxy_bin" ]]; then

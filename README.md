@@ -4,8 +4,8 @@ Make remote Minecraft Bedrock servers show up as **LAN games** on your home netw
 
 It runs [NetherNetProxy](https://github.com/FlowLabsWorks/NetherNetProxy) as a systemd service on any always-on Linux machine on the network, such as a Raspberry Pi. You give it a list of servers, and it announces each one as a LAN world. When someone joins, the proxy hands them over to the real server, so game traffic goes straight to the server rather than through the Pi.
 
-> [!WARNING]
-> **Experimental.** Bedrock servers on version 1.26.51 or later only use the newer NetherNet network protocol, which the earlier Phantom-based version of this project can't handle. NetherNetProxy supports NetherNet, but it's a young project: its author has only tested it on Xbox and Windows so far, and PlayStation, Switch and mobile are untested.
+> [!NOTE]
+> Bedrock servers on version 1.26.51 or later only use the newer NetherNet network protocol, which the earlier Phantom-based versions of this project can't handle (see [Coming from an older version](#coming-from-an-older-version)). NetherNetProxy supports NetherNet, but it's a young project, and consoles on Minecraft 26.70 and later need some setup on the server side (see [Consoles on Minecraft 26.70 and later](#consoles-on-minecraft-2670-and-later)).
 
 ## Quick start
 
@@ -43,7 +43,35 @@ It runs [NetherNetProxy](https://github.com/FlowLabsWorks/NetherNetProxy) as a s
 
 The servers should appear under **Friends > LAN Games** within a minute.
 
-If you installed the earlier Phantom-based version, running the installer replaces it: your server lists are carried over and `phantom-lan.service` is removed.
+### Coming from an older version
+
+The earlier versions of this project used Phantom and stopped working with Bedrock 1.26.51. The installer replaces them. To see which one a machine runs:
+
+```
+systemctl status phantom-lan mcbs-forwarder --no-pager
+```
+
+- **`phantom-lan.service`**: run the installer without options. Your server lists are carried over.
+
+  ```
+  curl -fsSL https://raw.githubusercontent.com/RubenFixit/minecraft-remote-lan/main/install.sh | sudo bash
+  ```
+
+- **`mcbs-forwarder.service`** (the first version, in `/opt/phantom`): its server list can't be carried over, so give one. It only listed ports, while the new list needs a `host:port` per line (see [Server list format](#server-list-format)).
+
+  ```
+  curl -fsSL https://raw.githubusercontent.com/RubenFixit/minecraft-remote-lan/main/install.sh | sudo bash -s -- -r -s https://example.com/servers.txt
+  ```
+
+The installer stops and removes the old service and its files. Then check that the new one runs and reaches your servers:
+
+```
+systemctl status nethernet-lan --no-pager
+journalctl -u nethernet-lan -n 20 --no-pager
+sudo /opt/nethernet-lan/nethernet-proxy -check -config /var/lib/nethernet-lan/config.json
+```
+
+The log shows an `announcing` line per server, and `-check` prints `OK` for every server that answers (`FAIL` means it's stopped or unreachable). From then on, `sudo nethernet-lan-update` keeps the machine up to date.
 
 ## How it works
 
