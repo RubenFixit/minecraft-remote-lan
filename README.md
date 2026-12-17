@@ -55,7 +55,19 @@ The servers should appear under **Friends > LAN Games** within a minute.
 - If any Phantom process exits, the service restarts them all after 15 seconds.
 - The service runs as an unprivileged user, so local files given with `-s` must be readable by all users (`chmod o+r`). The installer warns you if they aren't.
 
-To change sources later, edit `/etc/phantom-lan/config` and restart the service, or run `install.sh` again with new `-s` options, which replace the previous ones. Running `install.sh` with no list options updates Phantom and the service and keeps your settings. `sudo ./uninstall.sh` removes everything.
+To change sources later, edit `/etc/phantom-lan/config` and restart the service, or run `install.sh` again. New `-s` options replace the previous `-s` sources, and `-f` adds to `servers.d`. Add `-r` to remove all existing sources and lists first, so only the lists you give are used.
+
+### Customizing a shared list
+
+To start from someone else's list and change it, download it, edit it, and install your copy in place of the original:
+
+```
+curl -fsSL https://example.com/servers.txt -o my-servers.txt
+nano my-servers.txt
+curl -fsSL https://raw.githubusercontent.com/RubenFixit/minecraft-remote-lan/main/install.sh | sudo bash -s -- -r -f my-servers.txt
+```
+
+The installer checks the file and points to the line number of any mistake. Your copy won't receive later changes to the original list. Running `install.sh` with no list options updates Phantom and the service and keeps your settings. `sudo ./uninstall.sh` removes everything.
 
 Useful commands:
 

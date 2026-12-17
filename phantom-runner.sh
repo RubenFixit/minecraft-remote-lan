@@ -32,7 +32,7 @@ STATE_DIR="${STATE_DIRECTORY:-/var/lib/phantom-lan}"
 log() { echo "phantom-runner: $*" >&2; }
 
 # Print the server entry of one list line (empty for blank/comment lines).
-entry_of() { sed -e 's/#.*//' -e 's/[[:space:]]//g' <<< "$1"; }
+entry_of() { sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$1"; }
 
 # Print the trailing-comment label of one list line, if any.
 label_of() {

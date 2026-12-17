@@ -6,6 +6,7 @@
 # Examples:
 #   sudo ./install.sh -s https://example.com/servers.txt
 #   sudo ./install.sh -f servers.txt
+#   sudo ./install.sh -r -f my-servers.txt      # use only this list from now on
 #   sudo ./install.sh -s https://example.com/family.txt -s /mnt/nas/minecraft/servers.txt
 #   curl -fsSL <raw install.sh url> | sudo bash -s -- -s <server-list-url>
 #
@@ -28,7 +29,7 @@ SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
 
 usage() {
   cat <<'EOF'
-Usage: install.sh [-s SOURCE]... [-f FILE]... [-v VERSION]
+Usage: install.sh [-r] [-s SOURCE]... [-f FILE]... [-v VERSION]
 
 Server list options (each can be repeated and combined; all lists are merged):
   -s SOURCE  URL (http, https, ftp, file://, ...) or absolute path of a server
@@ -37,6 +38,8 @@ Server list options (each can be repeated and combined; all lists are merged):
   -u URL     same as -s
   -f FILE    copy a local list into /etc/phantom-lan/servers.d/ (every .txt
              file there is read on every start)
+  -r         replace: remove all existing sources and lists in servers.d
+             first, so only the lists given now are used
 
 Other options:
   -v VER     Phantom release to install (default: v0.5.4)
@@ -50,11 +53,13 @@ die() { echo "Error: $*" >&2; exit 1; }
 
 sources=()
 copy_files=()
-while getopts "s:u:f:v:h" opt; do
+replace=0
+while getopts "s:u:f:v:rh" opt; do
   case "$opt" in
     s|u) sources+=("$OPTARG") ;;
     f) copy_files+=("$OPTARG") ;;
     v) PHANTOM_VERSION="$OPTARG" ;;
+    r) replace=1 ;;
     h) usage 0 ;;
     *) usage 1 ;;
   esac
@@ -76,8 +81,21 @@ for i in "${!sources[@]}"; do
     fi
   fi
 done
+(( replace == 0 || ${#sources[@]} + ${#copy_files[@]} > 0 )) \
+  || die "-r needs at least one -s or -f list to replace the existing ones with"
 for f in "${copy_files[@]}"; do
   [[ -f "$f" ]] || die "server list file not found: $f"
+  # Catch editing mistakes now; the service would skip an invalid list.
+  n=0; entries=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    entry=$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$line")
+    [[ -n "$entry" ]] || continue
+    [[ "$entry" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]] \
+      || die "$f line $n isn't a valid host or host:port: $entry"
+    entries=$((entries + 1))
+  done < <(tr -d '\r' < "$f")
+  (( entries > 0 )) || die "$f doesn't list any servers"
 done
 if [[ ${#sources[@]} -eq 0 && ${#copy_files[@]} -eq 0 ]] \
     && ! grep -qs '^SERVER_LIST' "$CONFIG_FILE" \
@@ -131,6 +149,11 @@ chmod 0755 "$INSTALL_DIR/phantom-runner.sh"
 fetch_repo_file phantom-lan.service "$SERVICE_FILE"
 
 mkdir -p "$LIST_DIR"
+if (( replace )); then
+  echo "Removing existing server lists (-r)"
+  rm -f "$LIST_DIR"/*.txt
+  : > "$CONFIG_FILE"
+fi
 if [[ ${#sources[@]} -gt 0 ]]; then
   echo "Writing server list sources to $CONFIG_FILE"
   printf 'SERVER_LISTS="%s"\n' "${sources[*]}" > "$CONFIG_FILE"
