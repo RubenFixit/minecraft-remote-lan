@@ -13,51 +13,58 @@ It runs [Phantom](https://github.com/jhead/phantom) as a systemd service on any 
    mc.example.com:19133    # Creative
    ```
 
-2. Host the list somewhere it can be downloaded, such as a [GitHub gist](https://gist.github.com) (a secret gist is fine). Use the gist's **Raw** link without the revision hash so it always serves the latest version:
+2. Put the list wherever suits you. Any mix of these works, and all lists are merged:
 
-   ```
-   https://gist.githubusercontent.com/<user>/<gist-id>/raw/servers.txt
-   ```
+   | Source | Example | Install option |
+   | --- | --- | --- |
+   | Web URL (gist, Nextcloud/Dropbox share, your own site, ...) | `https://gist.githubusercontent.com/<user>/<gist-id>/raw/servers.txt` | `-s <url>` |
+   | Any other URL curl supports | `ftp://nas.local/minecraft/servers.txt`, `file:///srv/servers.txt` | `-s <url>` |
+   | A file on this machine, read in place | `/mnt/nas/minecraft/servers.txt` (a NAS mount, a Syncthing folder, ...) | `-s <path>` |
+   | A file copied into the install | `servers.txt` from your current folder | `-f <file>` |
 
-3. On the Raspberry Pi (or any Debian/Ubuntu machine with systemd), run:
+   For a GitHub gist (a secret gist is fine), use the **Raw** link without the revision hash so it always serves the latest version.
+
+3. On the Raspberry Pi (or any Debian/Ubuntu machine with systemd), run the installer with your sources:
 
    ```
    curl -fsSL https://raw.githubusercontent.com/RubenFixit/minecraft-remote-lan/main/install.sh \
-     | sudo bash -s -- -u https://gist.githubusercontent.com/<user>/<gist-id>/raw/servers.txt
+     | sudo bash -s -- -s https://gist.githubusercontent.com/<user>/<gist-id>/raw/servers.txt
+   ```
+
+   Or from a clone, combining sources:
+
+   ```
+   sudo ./install.sh -s https://example.com/family.txt -s /mnt/nas/minecraft/servers.txt -f my-servers.txt
    ```
 
 The servers should appear under **Friends > LAN Games** within a minute.
-
-To use a local list instead of a URL, clone the repo and run:
-
-```
-sudo ./install.sh -f servers.txt
-```
 
 ## How it works
 
 | Path | Purpose |
 | --- | --- |
 | `/opt/phantom-lan/phantom` | Phantom binary for your CPU (x86_64, ARMv5–v7, ARM64) |
-| `/opt/phantom-lan/phantom-runner.sh` | Reads the server list and starts one Phantom per server |
+| `/opt/phantom-lan/phantom-runner.sh` | Merges the server lists and starts one Phantom per server |
 | `/etc/systemd/system/phantom-lan.service` | Runs the runner on boot as an unprivileged dynamic user |
-| `/etc/phantom-lan/config` | `SERVER_LIST_URL=...`, when installed with `-u` |
-| `/etc/phantom-lan/servers.txt` | Local server list, when installed with `-f` |
-| `/var/lib/phantom-lan/servers.txt` | Last list that downloaded successfully |
+| `/etc/phantom-lan/config` | `SERVER_LISTS="<url-or-path> ..."` from the `-s` options |
+| `/etc/phantom-lan/servers.d/*.txt` | Lists copied with `-f`; you can also drop files here yourself |
+| `/var/lib/phantom-lan/cache-*.txt` | Last good copy of each URL |
 
-- The list is downloaded **every time the service starts**, so updating the gist updates every installation on its next restart or reboot.
-- If the download fails or returns something that isn't a valid list, the service uses the last good copy instead.
+- Every source is read **each time the service starts**, so editing a list updates every installation on its next restart or reboot.
+- If a URL can't be downloaded or returns something that isn't a valid list, its last good copy is used instead.
+- A missing or invalid source is skipped, and the others still load. A server that appears in several lists is started once.
 - If any Phantom process exits, the service restarts them all after 15 seconds.
+- The service runs as an unprivileged user, so local files given with `-s` must be readable by all users (`chmod o+r`). The installer warns you if they aren't.
+
+To change sources later, edit `/etc/phantom-lan/config` and restart the service, or run `install.sh` again with new `-s` options, which replace the previous ones. Running `install.sh` with no list options updates Phantom and the service and keeps your settings. `sudo ./uninstall.sh` removes everything.
 
 Useful commands:
 
 ```
 systemctl status phantom-lan       # is it running?
 journalctl -u phantom-lan -f       # follow the logs
-sudo systemctl restart phantom-lan # pick up a changed server list now
+sudo systemctl restart phantom-lan # pick up changed server lists now
 ```
-
-Running `install.sh` again updates Phantom and the service and replaces the settings. `sudo ./uninstall.sh` removes everything.
 
 ## Server list format
 
@@ -70,7 +77,7 @@ play.example.net        # port defaults to 19132
 
 A comment at the end of a line is used as the server's name in the logs (`journalctl -u phantom-lan`). The name in the game's LAN list comes from the server itself.
 
-Every line must be a valid `host` or `host:port`. A list with any invalid line is rejected as a whole, which protects against a download that returns an error page.
+Every line must be a valid `host` or `host:port`. A list with any invalid line is skipped as a whole, which protects against a download that returns an error page.
 
 ## Other ways to join remote servers
 
