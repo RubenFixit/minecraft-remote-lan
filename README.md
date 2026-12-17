@@ -76,7 +76,17 @@ nano my-servers.txt
 curl -fsSL https://raw.githubusercontent.com/RubenFixit/minecraft-remote-lan/main/install.sh | sudo bash -s -- -r -f my-servers.txt
 ```
 
-The installer checks the file and points to the line number of any mistake. Your copy won't receive later changes to the original list. Running `install.sh` with no list options updates NetherNetProxy and the service and keeps your settings. `sudo ./uninstall.sh` removes everything.
+The installer checks the file and points to the line number of any mistake. Your copy won't receive later changes to the original list. `sudo ./uninstall.sh` removes everything.
+
+### Updating
+
+To update an installation to the latest version of this project, run:
+
+```
+sudo nethernet-lan-update
+```
+
+It downloads the latest installer from the repository and branch the installation came from and runs it, keeping your server lists, relays and other settings. If nothing has changed, it says so and stops. To install from or switch to another branch or tag, pass `-b <branch>` to `install.sh` or `nethernet-lan-update`; it's remembered for later updates. The source is saved in `/etc/nethernet-lan/install.conf`.
 
 Useful commands:
 
@@ -139,8 +149,8 @@ Since 1.26.51, a server uses TCP on its `server-port` to set up connections and 
 
 ## Notes
 
-- NetherNetProxy is pinned to v0.2.1. Pass `-v <tag>` to `install.sh` to install a different release. Each download is checked against the release's `SHA256SUMS`.
-- NetherNetProxy is tied to the Bedrock protocol version it was built for. If LAN games stop working after a Minecraft update, run `install.sh -v <newer tag>` once a matching NetherNetProxy release is out.
+- NetherNetProxy is pinned to v0.2.1. Pass `-v <tag>` to `install.sh` or `nethernet-lan-update` to install a different release; it's remembered for later updates, and `-v default` goes back to the project's choice. Each download is checked against the release's `SHA256SUMS`, and an already installed release isn't downloaded again.
+- NetherNetProxy is tied to the Bedrock protocol version it was built for. If LAN games stop working after a Minecraft update, run `sudo nethernet-lan-update` once this project supports a matching NetherNetProxy release, or `sudo nethernet-lan-update -v <newer tag>` to try one yourself.
 - Consoles on 26.70+ need the server behind HTTPS; see [Consoles on Minecraft 26.70 and later](#consoles-on-minecraft-2670-and-later).
 - NetherNetProxy listens on UDP port 7551, the same port Minecraft uses for LAN games, so don't run Minecraft itself on the same machine.
 

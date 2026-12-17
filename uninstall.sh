@@ -12,6 +12,7 @@ for unit in nethernet-lan.service nethernet-relay.service phantom-lan.service; d
   rm -f "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
+rm -f /usr/local/sbin/nethernet-lan-update
 for name in nethernet-lan phantom-lan; do
   rm -rf "/opt/$name" "/etc/$name" "/var/lib/$name" "/var/lib/private/$name"
 done
