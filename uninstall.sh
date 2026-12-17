@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 #
-# uninstall.sh - remove the Phantom LAN service and its files.
+# uninstall.sh - remove the NetherNet LAN service and its files, along with
+# anything left from the older Phantom-based version.
 
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "Error: run this script as root (sudo)" >&2; exit 1; }
 
-systemctl disable --now phantom-lan.service 2>/dev/null || true
-rm -f /etc/systemd/system/phantom-lan.service
+for unit in nethernet-lan.service phantom-lan.service; do
+  systemctl disable --now "$unit" 2>/dev/null || true
+  rm -f "/etc/systemd/system/$unit"
+done
 systemctl daemon-reload
-rm -rf /opt/phantom-lan /etc/phantom-lan /var/lib/phantom-lan /var/lib/private/phantom-lan
+for name in nethernet-lan phantom-lan; do
+  rm -rf "/opt/$name" "/etc/$name" "/var/lib/$name" "/var/lib/private/$name"
+done
 
-echo "Phantom LAN service removed."
+echo "Minecraft LAN service removed."

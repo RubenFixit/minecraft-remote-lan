@@ -1,6 +1,7 @@
-# One Minecraft Bedrock server per line as host:port.
+# One Minecraft Bedrock server per line as host:port, where port is the
+# server's server-port.
 # The port defaults to 19132 if left out. Anything after # is a comment;
 # a comment at the end of a line is shown as the server's name in the logs.
 mc.example.com:19132    # Survival
-mc.example.com:19133    # Creative
+mc.example.com:19134    # Creative
 play.example.net        # Friends' server

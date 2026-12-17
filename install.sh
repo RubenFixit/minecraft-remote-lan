@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh - install Phantom and a systemd service that makes remote
+# install.sh - install NetherNetProxy and a systemd service that makes remote
 # Minecraft Bedrock servers show up as LAN games on this network.
 #
 # Examples:
@@ -10,22 +10,27 @@
 #   sudo ./install.sh -s https://example.com/family.txt -s /mnt/nas/minecraft/servers.txt
 #   curl -fsSL <raw install.sh url> | sudo bash -s -- -s <server-list-url>
 #
-# Running it again updates Phantom and the service. Settings are only changed
-# by the options given; with none, the existing settings are kept.
+# Running it again updates NetherNetProxy and the service. Settings are only
+# changed by the options given; with none, the existing settings are kept.
+# Server lists from an older Phantom-based install (phantom-lan.service) are
+# carried over, and that service is removed.
 
 set -euo pipefail
 
-REPO="${PHANTOM_LAN_REPO:-RubenFixit/minecraft-remote-lan}"
-REF="${PHANTOM_LAN_REF:-main}"
+REPO="${MC_LAN_REPO:-RubenFixit/minecraft-remote-lan}"
+REF="${MC_LAN_REF:-main}"
 RAW_BASE="https://raw.githubusercontent.com/$REPO/$REF"
 
-PHANTOM_VERSION="v0.5.4"
-INSTALL_DIR="/opt/phantom-lan"
-CONFIG_DIR="/etc/phantom-lan"
+PROXY_REPO="FlowLabsWorks/NetherNetProxy"
+PROXY_VERSION="v0.2.1"
+INSTALL_DIR="/opt/nethernet-lan"
+CONFIG_DIR="/etc/nethernet-lan"
 CONFIG_FILE="$CONFIG_DIR/config"
 LIST_DIR="$CONFIG_DIR/servers.d"
-SERVICE_NAME="phantom-lan.service"
+SERVICE_NAME="nethernet-lan.service"
 SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
+
+OLD_CONFIG_DIR="/etc/phantom-lan"
 
 usage() {
   cat <<'EOF'
@@ -36,13 +41,13 @@ Server list options (each can be repeated and combined; all lists are merged):
              list, read on every start. URLs are cached for when a download
              fails. Replaces the sources from a previous install.
   -u URL     same as -s
-  -f FILE    copy a local list into /etc/phantom-lan/servers.d/ (every .txt
+  -f FILE    copy a local list into /etc/nethernet-lan/servers.d/ (every .txt
              file there is read on every start)
   -r         replace: remove all existing sources and lists in servers.d
              first, so only the lists given now are used
 
 Other options:
-  -v VER     Phantom release to install (default: v0.5.4)
+  -v VER     NetherNetProxy release to install (default: v0.2.1)
   -h         show this help
 
 With no server list options, an existing installation keeps its settings.
@@ -58,7 +63,7 @@ while getopts "s:u:f:v:rh" opt; do
   case "$opt" in
     s|u) sources+=("$OPTARG") ;;
     f) copy_files+=("$OPTARG") ;;
-    v) PHANTOM_VERSION="$OPTARG" ;;
+    v) PROXY_VERSION="$OPTARG" ;;
     r) replace=1 ;;
     h) usage 0 ;;
     *) usage 1 ;;
@@ -66,7 +71,9 @@ while getopts "s:u:f:v:rh" opt; do
 done
 
 [[ $EUID -eq 0 ]] || die "run this script as root (sudo)"
-command -v curl >/dev/null || die "curl is required (sudo apt install curl)"
+for cmd in curl tar sha256sum; do
+  command -v "$cmd" >/dev/null || die "$cmd is required (sudo apt install $cmd)"
+done
 command -v systemctl >/dev/null || die "systemd is required"
 
 # Validate server list options before changing anything.
@@ -97,18 +104,25 @@ for f in "${copy_files[@]}"; do
   done < <(tr -d '\r' < "$f")
   (( entries > 0 )) || die "$f doesn't list any servers"
 done
-if [[ ${#sources[@]} -eq 0 && ${#copy_files[@]} -eq 0 ]] \
-    && ! grep -qs '^SERVER_LIST' "$CONFIG_FILE" \
-    && ! compgen -G "$LIST_DIR/*.txt" >/dev/null; then
+
+# An existing configuration, here or from the older Phantom install.
+have_config() {
+  local dir
+  for dir in "$CONFIG_DIR" "$OLD_CONFIG_DIR"; do
+    grep -qs '^SERVER_LIST' "$dir/config" && return 0
+    compgen -G "$dir/servers.d/*.txt" >/dev/null && return 0
+  done
+  return 1
+}
+if [[ ${#sources[@]} -eq 0 && ${#copy_files[@]} -eq 0 ]] && ! have_config; then
   die "no server list configured yet; give one with -s or -f (see -h)"
 fi
 
 case "$(uname -m)" in
-  x86_64)  phantom_asset="phantom-linux" ;;
-  armv5*)  phantom_asset="phantom-linux-arm5" ;;
-  armv6*)  phantom_asset="phantom-linux-arm6" ;;
-  armv7*)  phantom_asset="phantom-linux-arm7" ;;
-  aarch64) phantom_asset="phantom-linux-arm8" ;;
+  x86_64)  proxy_arch="amd64" ;;
+  aarch64) proxy_arch="arm64" ;;
+  armv7*)  proxy_arch="armv7" ;;
+  armv6*)  proxy_arch="armv6" ;;
   *) die "unsupported architecture: $(uname -m)" ;;
 esac
 
@@ -127,9 +141,26 @@ fetch_repo_file() {
   fi
 }
 
-# Remove the older single-host service this project replaces, if present;
-# both would compete for UDP port 19132.
-for old in mcbs-forwarder.service; do
+# Download and verify NetherNetProxy before touching the running setup.
+asset="nethernet-proxy-$PROXY_VERSION-linux-$proxy_arch.tar.gz"
+release_url="https://github.com/$PROXY_REPO/releases/download/$PROXY_VERSION"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+echo "Downloading NetherNetProxy $PROXY_VERSION ($proxy_arch)"
+curl -fsSL "$release_url/$asset" -o "$work/$asset" \
+  || die "could not download $asset from $release_url"
+curl -fsSL "$release_url/SHA256SUMS" -o "$work/SHA256SUMS" \
+  || die "could not download SHA256SUMS from $release_url"
+(cd "$work" && sha256sum -c SHA256SUMS --ignore-missing --status) \
+  || die "$asset doesn't match the release's SHA256SUMS"
+mkdir "$work/x"
+tar -xzf "$work/$asset" -C "$work/x" || die "could not unpack $asset"
+proxy_bin=$(find "$work/x" -type f -name nethernet-proxy | head -n 1)
+[[ -n "$proxy_bin" ]] || die "no nethernet-proxy binary found in $asset"
+
+# Remove the older services this project replaces. Their server lists are
+# carried over below unless new ones were given.
+for old in phantom-lan.service mcbs-forwarder.service; do
   if systemctl list-unit-files "$old" 2>/dev/null | grep -q "^$old"; then
     echo "Removing old $old"
     systemctl disable --now "$old" 2>/dev/null || true
@@ -137,18 +168,31 @@ for old in mcbs-forwarder.service; do
   fi
 done
 
-echo "Installing Phantom $PHANTOM_VERSION ($phantom_asset) to $INSTALL_DIR"
+echo "Installing NetherNetProxy to $INSTALL_DIR"
 mkdir -p "$INSTALL_DIR"
-curl -fsSL "https://github.com/jhead/phantom/releases/download/$PHANTOM_VERSION/$phantom_asset" \
-  -o "$INSTALL_DIR/phantom.new" || die "could not download Phantom $PHANTOM_VERSION"
-chmod 0755 "$INSTALL_DIR/phantom.new"
-mv -f "$INSTALL_DIR/phantom.new" "$INSTALL_DIR/phantom"
+install -m 0755 "$proxy_bin" "$INSTALL_DIR/nethernet-proxy.new"
+mv -f "$INSTALL_DIR/nethernet-proxy.new" "$INSTALL_DIR/nethernet-proxy"
 
-fetch_repo_file phantom-runner.sh "$INSTALL_DIR/phantom-runner.sh"
-chmod 0755 "$INSTALL_DIR/phantom-runner.sh"
-fetch_repo_file phantom-lan.service "$SERVICE_FILE"
+fetch_repo_file nethernet-runner.sh "$INSTALL_DIR/nethernet-runner.sh"
+chmod 0755 "$INSTALL_DIR/nethernet-runner.sh"
+fetch_repo_file nethernet-lan.service "$SERVICE_FILE"
 
 mkdir -p "$LIST_DIR"
+if [[ -d "$OLD_CONFIG_DIR" ]]; then
+  if (( ! replace )) && [[ ${#sources[@]} -eq 0 && ! -s "$CONFIG_FILE" ]] \
+      && grep -qs '^SERVER_LIST' "$OLD_CONFIG_DIR/config"; then
+    echo "Carrying over server list sources from $OLD_CONFIG_DIR/config"
+    install -m 0644 "$OLD_CONFIG_DIR/config" "$CONFIG_FILE"
+  fi
+  if (( ! replace )); then
+    for f in "$OLD_CONFIG_DIR"/servers.d/*.txt; do
+      [[ -e "$f" && ! -e "$LIST_DIR/$(basename "$f")" ]] || continue
+      echo "Carrying over $f"
+      install -m 0644 "$f" "$LIST_DIR/"
+    done
+  fi
+  rm -rf "$OLD_CONFIG_DIR" /opt/phantom-lan /var/lib/phantom-lan /var/lib/private/phantom-lan
+fi
 if (( replace )); then
   echo "Removing existing server lists (-r)"
   rm -f "$LIST_DIR"/*.txt

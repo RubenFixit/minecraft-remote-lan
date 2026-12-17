@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# phantom-runner.sh - start one Phantom proxy per Minecraft Bedrock server so
-# remote servers show up as LAN games on the local network.
+# nethernet-runner.sh - merge the configured server lists and run NetherNetProxy
+# so remote Minecraft Bedrock servers show up as LAN games on the local network.
 #
 # Server lists are merged from every configured source:
 #   SERVER_LISTS        whitespace-separated list of sources, each either
@@ -10,26 +10,31 @@
 #                           when a download fails
 #                         - an absolute path, read in place on every start
 #   SERVER_LIST_DIR     every *.txt file in this directory
-#                       (default: /etc/phantom-lan/servers.d)
+#                       (default: /etc/nethernet-lan/servers.d)
 #
 # List format: one server per line as host:port (port defaults to 19132).
 # Blank lines and anything after '#' are ignored; a trailing comment such as
-# "mc.example.com:19132  # Survival" is shown as the server's name in the logs.
+# "mc.example.com:19132  # Survival" is used as the server's name in the logs.
 # A source with any invalid line is skipped as a whole. Servers listed in more
-# than one source are started once.
+# than one source are announced once.
+#
+# The port is the server's server-port (the TCP port NetherNet signals on).
+# One NetherNetProxy process announces every server; it listens for LAN
+# discovery on UDP 7551 (override with PROXY_BIND, e.g. ":7551").
 
 set -uo pipefail
 
-PHANTOM_BIN="${PHANTOM_BIN:-/opt/phantom-lan/phantom}"
+PROXY_BIN="${PROXY_BIN:-/opt/nethernet-lan/nethernet-proxy}"
+PROXY_BIND="${PROXY_BIND:-:7551}"
 SERVER_LISTS="${SERVER_LISTS:-}"
-SERVER_LIST_DIR="${SERVER_LIST_DIR:-/etc/phantom-lan/servers.d}"
-STATE_DIR="${STATE_DIRECTORY:-/var/lib/phantom-lan}"
+SERVER_LIST_DIR="${SERVER_LIST_DIR:-/etc/nethernet-lan/servers.d}"
+STATE_DIR="${STATE_DIRECTORY:-/var/lib/nethernet-lan}"
 
 # Older single-source settings are still honoured.
 [[ -n "${SERVER_LIST_URL:-}" ]] && SERVER_LISTS+=" $SERVER_LIST_URL"
 [[ -n "${SERVER_LIST_FILE:-}" ]] && SERVER_LISTS+=" $SERVER_LIST_FILE"
 
-log() { echo "phantom-runner: $*" >&2; }
+log() { echo "nethernet-runner: $*" >&2; }
 
 # Print the server entry of one list line (empty for blank/comment lines).
 entry_of() { sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$1"; }
@@ -38,6 +43,13 @@ entry_of() { sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< 
 label_of() {
   [[ "$1" == *'#'* ]] || return 0
   sed -e 's/^[^#]*#[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$1"
+}
+
+# Print a string as a JSON string literal.
+json_str() {
+  local s
+  s=$(printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+  printf '"%s"' "$s"
 }
 
 # Succeed only if every entry is a valid host[:port] and there is at least one.
@@ -122,29 +134,28 @@ if [[ ${#order[@]} -eq 0 ]]; then
   exit 1
 fi
 
-if [[ ! -x "$PHANTOM_BIN" ]]; then
-  log "phantom binary not found at $PHANTOM_BIN"
+if [[ ! -x "$PROXY_BIN" ]]; then
+  log "NetherNetProxy binary not found at $PROXY_BIN"
   exit 1
 fi
 
-pids=()
-stop_all() {
-  [[ ${#pids[@]} -gt 0 ]] && kill "${pids[@]}" 2>/dev/null
-  wait 2>/dev/null
-}
-trap 'stop_all; exit 0' TERM INT
+# Write the proxy's config with one world per server.
+mkdir -p "$STATE_DIR"
+config="$STATE_DIR/config.json"
+{
+  printf '{\n  "bind": %s,\n  "host": %s,\n  "worlds": [\n' \
+    "$(json_str "$PROXY_BIND")" "$(json_str "${order[0]%:*}")"
+  sep=""
+  for entry in "${order[@]}"; do
+    host="${entry%:*}" port="${entry##*:}" label="${labels[$entry]}"
+    log "announcing $entry${label:+ ($label)}"
+    printf '%s    { "name": %s, "host": %s, "port": %d }' \
+      "$sep" "$(json_str "${label:-$entry}")" "$(json_str "$host")" "$port"
+    sep=$',\n'
+  done
+  printf '\n  ]\n}\n'
+} > "$config.tmp" && mv -f "$config.tmp" "$config"
 
-for entry in "${order[@]}"; do
-  label="${labels[$entry]}"
-  log "starting phantom for $entry${label:+ ($label)}"
-  "$PHANTOM_BIN" -server "$entry" &
-  pids+=("$!")
-done
-
-# If any proxy exits, stop the rest and exit non-zero so systemd restarts the
-# whole set (which also picks up any changes to the server lists).
-wait -n
-status=$?
-log "a phantom process exited with status $status; restarting all"
-stop_all
-exit 1
+# Hand over to the proxy. If it exits, systemd restarts the service, which
+# also picks up any changes to the server lists.
+exec "$PROXY_BIN" -config "$config" ${PROXY_ARGS:-}

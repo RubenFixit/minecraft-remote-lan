@@ -2,10 +2,10 @@
 
 Make remote Minecraft Bedrock servers show up as **LAN games** on your home network, so every device in the house, including consoles (Xbox, Switch, PlayStation), can join them from the Friends tab without adding servers by hand.
 
-It runs [Phantom](https://github.com/jhead/phantom) as a systemd service on any always-on Linux machine on the network, such as a Raspberry Pi. You give it a list of servers, and it starts one Phantom proxy per server.
+It runs [NetherNetProxy](https://github.com/FlowLabsWorks/NetherNetProxy) as a systemd service on any always-on Linux machine on the network, such as a Raspberry Pi. You give it a list of servers, and it announces each one as a LAN world. When someone joins, the proxy hands them over to the real server, so game traffic goes straight to the server rather than through the Pi.
 
 > [!WARNING]
-> **Doesn't work with Bedrock servers on version 1.26.51 or later.** Those servers only use the newer NetherNet network protocol, while Phantom only supports the older RakNet protocol. The servers no longer answer Phantom, so they don't appear under LAN Games, and Phantom logs `Server seems to be offline`. Joining by adding the server manually still works. I'm looking into NetherNet-capable alternatives and will update this project when I find one.
+> **Experimental.** Bedrock servers on version 1.26.51 or later only use the newer NetherNet network protocol, which the earlier Phantom-based version of this project can't handle. NetherNetProxy supports NetherNet, but it's a young project: its author has only tested it on Xbox and Windows so far, and PlayStation, Switch and mobile are untested.
 
 ## Quick start
 
@@ -13,8 +13,10 @@ It runs [Phantom](https://github.com/jhead/phantom) as a systemd service on any 
 
    ```
    mc.example.com:19132    # Survival
-   mc.example.com:19133    # Creative
+   mc.example.com:19134    # Creative
    ```
+
+   The port is each server's `server-port` from `server.properties`.
 
 2. Put the list wherever suits you. Any mix of these works, and all lists are merged:
 
@@ -41,24 +43,27 @@ It runs [Phantom](https://github.com/jhead/phantom) as a systemd service on any 
 
 The servers should appear under **Friends > LAN Games** within a minute.
 
+If you installed the earlier Phantom-based version, running the installer replaces it: your server lists are carried over and `phantom-lan.service` is removed.
+
 ## How it works
 
 | Path | Purpose |
 | --- | --- |
-| `/opt/phantom-lan/phantom` | Phantom binary for your CPU (x86_64, ARMv5–v7, ARM64) |
-| `/opt/phantom-lan/phantom-runner.sh` | Merges the server lists and starts one Phantom per server |
-| `/etc/systemd/system/phantom-lan.service` | Runs the runner on boot as an unprivileged dynamic user |
-| `/etc/phantom-lan/config` | `SERVER_LISTS="<url-or-path> ..."` from the `-s` options |
-| `/etc/phantom-lan/servers.d/*.txt` | Lists copied with `-f`; you can also drop files here yourself |
-| `/var/lib/phantom-lan/cache-*.txt` | Last good copy of each URL |
+| `/opt/nethernet-lan/nethernet-proxy` | NetherNetProxy binary for your CPU (x86_64, ARMv6, ARMv7, ARM64) |
+| `/opt/nethernet-lan/nethernet-runner.sh` | Merges the server lists and starts NetherNetProxy with them |
+| `/etc/systemd/system/nethernet-lan.service` | Runs the runner on boot as an unprivileged dynamic user |
+| `/etc/nethernet-lan/config` | `SERVER_LISTS="<url-or-path> ..."` from the `-s` options |
+| `/etc/nethernet-lan/servers.d/*.txt` | Lists copied with `-f`; you can also drop files here yourself |
+| `/var/lib/nethernet-lan/cache-*.txt` | Last good copy of each URL |
+| `/var/lib/nethernet-lan/config.json` | NetherNetProxy config generated from the merged lists |
 
 - Every source is read **each time the service starts**, so editing a list updates every installation on its next restart or reboot.
 - If a URL can't be downloaded or returns something that isn't a valid list, its last good copy is used instead.
-- A missing or invalid source is skipped, and the others still load. A server that appears in several lists is started once.
-- If any Phantom process exits, the service restarts them all after 15 seconds.
+- A missing or invalid source is skipped, and the others still load. A server that appears in several lists is announced once.
+- One NetherNetProxy process announces every server. It listens for LAN discovery on UDP port 7551. If it exits, the service restarts it after 15 seconds.
 - The service runs as an unprivileged user, so local files given with `-s` must be readable by all users (`chmod o+r`). The installer warns you if they aren't.
 
-To change sources later, edit `/etc/phantom-lan/config` and restart the service, or run `install.sh` again. New `-s` options replace the previous `-s` sources, and `-f` adds to `servers.d`. Add `-r` to remove all existing sources and lists first, so only the lists you give are used.
+To change sources later, edit `/etc/nethernet-lan/config` and restart the service, or run `install.sh` again. New `-s` options replace the previous `-s` sources, and `-f` adds to `servers.d`. Add `-r` to remove all existing sources and lists first, so only the lists you give are used.
 
 ### Customizing a shared list
 
@@ -70,14 +75,14 @@ nano my-servers.txt
 curl -fsSL https://raw.githubusercontent.com/RubenFixit/minecraft-remote-lan/main/install.sh | sudo bash -s -- -r -f my-servers.txt
 ```
 
-The installer checks the file and points to the line number of any mistake. Your copy won't receive later changes to the original list. Running `install.sh` with no list options updates Phantom and the service and keeps your settings. `sudo ./uninstall.sh` removes everything.
+The installer checks the file and points to the line number of any mistake. Your copy won't receive later changes to the original list. Running `install.sh` with no list options updates NetherNetProxy and the service and keeps your settings. `sudo ./uninstall.sh` removes everything.
 
 Useful commands:
 
 ```
-systemctl status phantom-lan       # is it running?
-journalctl -u phantom-lan -f       # follow the logs
-sudo systemctl restart phantom-lan # pick up changed server lists now
+systemctl status nethernet-lan       # is it running?
+journalctl -u nethernet-lan -f       # follow the logs
+sudo systemctl restart nethernet-lan # pick up changed server lists now
 ```
 
 ## Server list format
@@ -85,11 +90,11 @@ sudo systemctl restart phantom-lan # pick up changed server lists now
 ```
 # Comments and blank lines are ignored
 mc.example.com:19132    # Survival
-mc.example.com:19133    # Creative
+mc.example.com:19134    # Creative
 play.example.net        # port defaults to 19132
 ```
 
-A comment at the end of a line is used as the server's name in the logs (`journalctl -u phantom-lan`). The name in the game's LAN list comes from the server itself.
+A comment at the end of a line is used as the server's name in the logs (`journalctl -u nethernet-lan`). The name in the game's LAN list comes from the server itself.
 
 Every line must be a valid `host` or `host:port`. A list with any invalid line is skipped as a whole, which protects against a download that returns an error page.
 
@@ -97,13 +102,13 @@ Every line must be a valid `host` or `host:port`. A list with any invalid line i
 
 ### BedrockTogether
 
-[BedrockTogether](https://bedrocktogether.net/) is an Android and iOS app that does the same thing as Phantom. It's easier to set up, but a phone or tablet running the app has to stay on the local network.
+[BedrockTogether](https://bedrocktogether.net/) is an Android and iOS app that makes remote servers show up as LAN games. It's easier to set up, but a phone or tablet running the app has to stay on the local network. Check that your version supports NetherNet servers.
 
 ### Adding a server manually
 
 On Windows, Android and iOS you can add a server at the bottom of the **Servers** tab.
 
-Consoles don't allow this, but [BedrockConnect](https://github.com/Pugmatt/BedrockConnect) works around it. It has to be set up on each console and account, whereas the LAN options above work for every device on the network.
+Consoles don't allow this, but [BedrockConnect](https://github.com/Pugmatt/BedrockConnect) works around it (NetherNet is supported from version 1.72.0). It has to be set up on each console and account, whereas the LAN option above works for every device on the network.
 
 ## Hosting your own Bedrock server
 
@@ -111,12 +116,14 @@ Consoles don't allow this, but [BedrockConnect](https://github.com/Pugmatt/Bedro
 - [Legendary-Bedrock-Container](https://github.com/TheRemote/Legendary-Bedrock-Container): the same, as a Docker container.
 - [Cloudron](https://cloudron.io) has a one-click Minecraft Bedrock app.
 
-To let people outside your network join, forward each server's UDP port on your router. See the [server.properties reference](https://minecraft.wiki/w/Server.properties) for ports and game settings.
+Since 1.26.51, a server uses TCP on its `server-port` to set up connections and UDP for gameplay (the ports in `server-udp-ports`). To let people outside your network join, forward both on your router. See the [server.properties reference](https://minecraft.wiki/w/Server.properties) for ports and game settings.
 
 ## Notes
 
-- Phantom's latest release, v0.5.4, dates from 2021. Pass `-v <tag>` to `install.sh` to install a different release.
-- Phantom always listens on UDP port 19132 for LAN discovery, so stop any other Phantom setup on the same machine first. The installer removes the older `mcbs-forwarder.service` automatically.
+- NetherNetProxy is pinned to v0.2.1. Pass `-v <tag>` to `install.sh` to install a different release. Each download is checked against the release's `SHA256SUMS`.
+- NetherNetProxy is tied to the Bedrock protocol version it was built for. If LAN games stop working after a Minecraft update, run `install.sh -v <newer tag>` once a matching NetherNetProxy release is out.
+- Devices on Bedrock 26.70 may need NetherNetProxy's HTTPS option, which this project doesn't set yet.
+- NetherNetProxy listens on UDP port 7551, the same port Minecraft uses for LAN games, so don't run Minecraft itself on the same machine.
 
 ## License
 
