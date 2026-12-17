@@ -29,6 +29,8 @@ CONFIG_FILE="$CONFIG_DIR/config"
 LIST_DIR="$CONFIG_DIR/servers.d"
 SERVICE_NAME="nethernet-lan.service"
 SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
+RELAY_SERVICE="nethernet-relay.service"
+RELAY_CONFIG="$CONFIG_DIR/relays.conf"
 
 OLD_CONFIG_DIR="/etc/phantom-lan"
 
@@ -176,6 +178,8 @@ mv -f "$INSTALL_DIR/nethernet-proxy.new" "$INSTALL_DIR/nethernet-proxy"
 fetch_repo_file nethernet-runner.sh "$INSTALL_DIR/nethernet-runner.sh"
 chmod 0755 "$INSTALL_DIR/nethernet-runner.sh"
 fetch_repo_file nethernet-lan.service "$SERVICE_FILE"
+fetch_repo_file nethernet-relay.py "$INSTALL_DIR/nethernet-relay.py"
+fetch_repo_file nethernet-relay.service "/etc/systemd/system/$RELAY_SERVICE"
 
 mkdir -p "$LIST_DIR"
 if [[ -d "$OLD_CONFIG_DIR" ]]; then
@@ -210,10 +214,24 @@ for f in "${copy_files[@]}"; do
   echo "Copying $f to $LIST_DIR/$name"
   install -m 0644 "$f" "$LIST_DIR/$name"
 done
+[[ -f "$RELAY_CONFIG" ]] || fetch_repo_file relays.example.conf "$RELAY_CONFIG"
 
 systemctl daemon-reload
 systemctl enable "$SERVICE_NAME" >/dev/null
 systemctl restart "$SERVICE_NAME"
+
+# The signaling relay is only used where relays.conf lists any.
+systemctl enable "$RELAY_SERVICE" >/dev/null
+if grep -qsvE '^[[:space:]]*(#|$)' "$RELAY_CONFIG"; then
+  command -v python3 >/dev/null || die "python3 is required for the relays in $RELAY_CONFIG (sudo apt install python3)"
+  echo "Starting the signaling relays from $RELAY_CONFIG"
+  systemctl restart "$RELAY_SERVICE"
+  sleep 1
+  systemctl is-active --quiet "$RELAY_SERVICE" \
+    || echo "Warning: $RELAY_SERVICE did not start. See: journalctl -u $RELAY_SERVICE -n 20" >&2
+else
+  systemctl stop "$RELAY_SERVICE" 2>/dev/null || true
+fi
 
 sleep 3
 if systemctl is-active --quiet "$SERVICE_NAME"; then

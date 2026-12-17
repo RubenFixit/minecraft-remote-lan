@@ -1,0 +1,31 @@
+[Unit]
+Description=NetherNet signaling relay that advertises reachable addresses for containerized Bedrock servers
+Documentation=https://github.com/RubenFixit/minecraft-remote-lan
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/nethernet-lan/nethernet-relay.py /etc/nethernet-lan/relays.conf
+# Exits cleanly when no relays are configured; restart only on failures.
+Restart=on-failure
+RestartSec=15
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

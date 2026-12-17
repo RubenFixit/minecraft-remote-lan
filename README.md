@@ -56,6 +56,7 @@ If you installed the earlier Phantom-based version, running the installer replac
 | `/etc/nethernet-lan/servers.d/*.txt` | Lists copied with `-f`; you can also drop files here yourself |
 | `/var/lib/nethernet-lan/cache-*.txt` | Last good copy of each URL |
 | `/var/lib/nethernet-lan/config.json` | NetherNetProxy config generated from the merged lists |
+| `/opt/nethernet-lan/nethernet-relay.py`, `/etc/nethernet-lan/relays.conf` | Optional signaling relay for servers in containers (see [Consoles on Minecraft 26.70 and later](#consoles-on-minecraft-2670-and-later)) |
 
 - Every source is read **each time the service starts**, so editing a list updates every installation on its next restart or reboot.
 - If a URL can't be downloaded or returns something that isn't a valid list, its last good copy is used instead.
@@ -104,6 +105,17 @@ Every line must be a valid `host`, `host:port` or `https://host[:port]`. A list 
 Consoles on 26.70+ only join a server over HTTPS, with a certificate from a public authority such as Let's Encrypt, issued for the host name they connect to. Without that, joining fails with the error code **Door**, even though the server shows up under LAN Games. PC and mobile still join over plain HTTP.
 
 The Bedrock Dedicated Server only speaks plain HTTP, so put an HTTPS reverse proxy in front of its `server-port` (for example a web server or Cloudron's app proxy, forwarding `https://mc.example.org` to `http://<server>:<server-port>`). List the server as `https://host[:port]` so the proxy queries it over HTTPS and sends players to that address. Game traffic still uses the server's UDP ports directly. To check the setup, `curl https://mc.example.org/v1/join` should return the server's details without a certificate warning.
+
+#### Servers in containers (Docker, Cloudron, ...)
+
+A server in a container only knows its container address (such as `172.18.0.5`), and that's the address it tells players to send game traffic to. Windows still manages to connect, but consoles can't, so the join fails after a while. To fix this, run `nethernet-relay` on the machine in front of your servers. It forwards a server's signaling port and replaces the container address with addresses players can reach. Add a line per server to `/etc/nethernet-lan/relays.conf`:
+
+```
+# LISTEN_PORT  UPSTREAM_HOST:PORT  [ADVERTISE_ADDRESS ...]
+19522  192.168.0.6:19422
+```
+
+Then run `sudo systemctl restart nethernet-relay`, and point the server's HTTPS reverse proxy at the relay (here `http://<this machine>:19522`) instead of at the server. The advertised address defaults to the server's host. If players join from outside your network, also list your public address or host name, and forward the server's UDP port on your router. The relay needs `python3` and is only started when `relays.conf` lists a relay.
 
 ## Other ways to join remote servers
 

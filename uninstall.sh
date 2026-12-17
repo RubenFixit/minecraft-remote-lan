@@ -7,7 +7,7 @@ set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "Error: run this script as root (sudo)" >&2; exit 1; }
 
-for unit in nethernet-lan.service phantom-lan.service; do
+for unit in nethernet-lan.service nethernet-relay.service phantom-lan.service; do
   systemctl disable --now "$unit" 2>/dev/null || true
   rm -f "/etc/systemd/system/$unit"
 done
