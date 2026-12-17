@@ -27,8 +27,7 @@ It runs [Phantom](https://github.com/jhead/phantom) as a systemd service on any 
 3. On the Raspberry Pi (or any Debian/Ubuntu machine with systemd), run the installer with your sources:
 
    ```
-   curl -fsSL https://raw.githubusercontent.com/RubenFixit/minecraft-remote-lan/main/install.sh \
-     | sudo bash -s -- -s https://gist.githubusercontent.com/<user>/<gist-id>/raw/servers.txt
+   curl -fsSL https://raw.githubusercontent.com/RubenFixit/minecraft-remote-lan/main/install.sh | sudo bash -s -- -s https://gist.githubusercontent.com/<user>/<gist-id>/raw/servers.txt
    ```
 
    Or from a clone, combining sources:
