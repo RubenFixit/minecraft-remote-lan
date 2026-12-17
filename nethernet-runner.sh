@@ -12,7 +12,9 @@
 #   SERVER_LIST_DIR     every *.txt file in this directory
 #                       (default: /etc/nethernet-lan/servers.d)
 #
-# List format: one server per line as host:port (port defaults to 19132).
+# List format: one server per line as host:port (port defaults to 19132), or
+# https://host:port for a server behind a TLS proxy (port defaults to 443).
+# Minecraft 26.70+ consoles only join servers over HTTPS.
 # Blank lines and anything after '#' are ignored; a trailing comment such as
 # "mc.example.com:19132  # Survival" is used as the server's name in the logs.
 # A source with any invalid line is skipped as a whole. Servers listed in more
@@ -45,6 +47,9 @@ label_of() {
   sed -e 's/^[^#]*#[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$1"
 }
 
+# Print the host of a merged "[https://]host:port" entry.
+host_of() { local h="${1#https://}"; echo "${h%:*}"; }
+
 # Print a string as a JSON string literal.
 json_str() {
   local s
@@ -58,8 +63,8 @@ valid_list() {
   while IFS= read -r line; do
     entry=$(entry_of "$line")
     [[ -n "$entry" ]] || continue
-    [[ "$entry" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:([0-9]{1,5}))?$ ]] || return 1
-    port="${BASH_REMATCH[3]:-19132}"
+    [[ "$entry" =~ ^(https://)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:([0-9]{1,5}))?$ ]] || return 1
+    port="${BASH_REMATCH[4]:-19132}"
     (( 10#$port >= 1 && 10#$port <= 65535 )) || return 1
     count=$((count + 1))
   done < <(tr -d '\r' < "$1")
@@ -121,7 +126,9 @@ for src in "${sources[@]}"; do
   while IFS= read -r line; do
     entry=$(entry_of "$line")
     [[ -n "$entry" ]] || continue
-    [[ "$entry" == *:* ]] || entry="$entry:19132"
+    default_port=19132
+    [[ "$entry" == https://* ]] && default_port=443
+    [[ "${entry#https://}" == *:* ]] || entry="$entry:$default_port"
     if [[ -z "${labels[$entry]+set}" ]]; then
       labels[$entry]=$(label_of "$line")
       order+=("$entry")
@@ -144,13 +151,14 @@ mkdir -p "$STATE_DIR"
 config="$STATE_DIR/config.json"
 {
   printf '{\n  "bind": %s,\n  "host": %s,\n  "worlds": [\n' \
-    "$(json_str "$PROXY_BIND")" "$(json_str "${order[0]%:*}")"
+    "$(json_str "$PROXY_BIND")" "$(json_str "$(host_of "${order[0]}")")"
   sep=""
   for entry in "${order[@]}"; do
-    host="${entry%:*}" port="${entry##*:}" label="${labels[$entry]}"
+    port="${entry##*:}" label="${labels[$entry]}" https=false
+    [[ "$entry" == https://* ]] && https=true
     log "announcing $entry${label:+ ($label)}"
-    printf '%s    { "name": %s, "host": %s, "port": %d }' \
-      "$sep" "$(json_str "${label:-$entry}")" "$(json_str "$host")" "$port"
+    printf '%s    { "name": %s, "host": %s, "port": %d, "https": %s }' \
+      "$sep" "$(json_str "${label:-$entry}")" "$(json_str "$(host_of "$entry")")" "$port" "$https"
     sep=$',\n'
   done
   printf '\n  ]\n}\n'

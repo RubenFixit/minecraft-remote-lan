@@ -98,8 +98,8 @@ for f in "${copy_files[@]}"; do
     n=$((n + 1))
     entry=$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$line")
     [[ -n "$entry" ]] || continue
-    [[ "$entry" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]] \
-      || die "$f line $n isn't a valid host or host:port: $entry"
+    [[ "$entry" =~ ^(https://)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]] \
+      || die "$f line $n isn't a valid host, host:port or https://host:port: $entry"
     entries=$((entries + 1))
   done < <(tr -d '\r' < "$f")
   (( entries > 0 )) || die "$f doesn't list any servers"

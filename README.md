@@ -92,11 +92,18 @@ sudo systemctl restart nethernet-lan # pick up changed server lists now
 mc.example.com:19132    # Survival
 mc.example.com:19134    # Creative
 play.example.net        # port defaults to 19132
+https://mc.example.org  # behind HTTPS; port defaults to 443
 ```
 
 A comment at the end of a line is used as the server's name in the logs (`journalctl -u nethernet-lan`). The name in the game's LAN list comes from the server itself.
 
-Every line must be a valid `host` or `host:port`. A list with any invalid line is skipped as a whole, which protects against a download that returns an error page.
+Every line must be a valid `host`, `host:port` or `https://host[:port]`. A list with any invalid line is skipped as a whole, which protects against a download that returns an error page.
+
+### Consoles on Minecraft 26.70 and later
+
+Consoles on 26.70+ only join a server over HTTPS, with a certificate from a public authority such as Let's Encrypt, issued for the host name they connect to. Without that, joining fails with the error code **Door**, even though the server shows up under LAN Games. PC and mobile still join over plain HTTP.
+
+The Bedrock Dedicated Server only speaks plain HTTP, so put an HTTPS reverse proxy in front of its `server-port` (for example a web server or Cloudron's app proxy, forwarding `https://mc.example.org` to `http://<server>:<server-port>`). List the server as `https://host[:port]` so the proxy queries it over HTTPS and sends players to that address. Game traffic still uses the server's UDP ports directly. To check the setup, `curl https://mc.example.org/v1/join` should return the server's details without a certificate warning.
 
 ## Other ways to join remote servers
 
@@ -122,7 +129,7 @@ Since 1.26.51, a server uses TCP on its `server-port` to set up connections and 
 
 - NetherNetProxy is pinned to v0.2.1. Pass `-v <tag>` to `install.sh` to install a different release. Each download is checked against the release's `SHA256SUMS`.
 - NetherNetProxy is tied to the Bedrock protocol version it was built for. If LAN games stop working after a Minecraft update, run `install.sh -v <newer tag>` once a matching NetherNetProxy release is out.
-- Devices on Bedrock 26.70 may need NetherNetProxy's HTTPS option, which this project doesn't set yet.
+- Consoles on 26.70+ need the server behind HTTPS; see [Consoles on Minecraft 26.70 and later](#consoles-on-minecraft-2670-and-later).
 - NetherNetProxy listens on UDP port 7551, the same port Minecraft uses for LAN games, so don't run Minecraft itself on the same machine.
 
 ## License
