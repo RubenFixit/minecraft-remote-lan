@@ -115,7 +115,7 @@ A server in a container only knows its container address (such as `172.18.0.5`),
 19522  192.168.0.6:19422
 ```
 
-Then run `sudo systemctl restart nethernet-relay`, and point the server's HTTPS reverse proxy at the relay (here `http://<this machine>:19522`) instead of at the server. The advertised address defaults to the server's host. If players join from outside your network, also list your public address or host name, and forward the server's UDP port on your router. The relay needs `python3` and is only started when `relays.conf` lists a relay.
+Then run `sudo systemctl restart nethernet-relay`, and point the server's HTTPS reverse proxy at the relay (here `http://<this machine>:19522`) instead of at the server. By default the relay advertises the server's host for players on your network and your public address, which it looks up with STUN, for everyone else. List addresses after the server to advertise only those (for example `19522 192.168.0.6:19422 192.168.0.6` for your network only). For players outside your network, forward the server's UDP port to the server on your router, and have them join through the HTTPS host name, so the relay sees their join. The relay needs `python3` and is only started when `relays.conf` lists a relay.
 
 ## Other ways to join remote servers
 

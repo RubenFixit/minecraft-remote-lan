@@ -13,20 +13,24 @@ CONFIG has one relay per line (blank lines and '#' comments are ignored):
 
     LISTEN_PORT  UPSTREAM_HOST:PORT  [ADVERTISE_ADDRESS ...]
 
-    19522  192.168.0.6:19422                      # LAN players only
-    19544  192.168.0.6:19444  192.168.0.6 mc.example.com
+    19522  192.168.0.6:19422                      # LAN and public address
+    19544  192.168.0.6:19444  192.168.0.6         # LAN only
 
-ADVERTISE_ADDRESS is an IPv4 address or a host name (resolved on every join).
-It defaults to UPSTREAM_HOST. Game traffic keeps going to the server's own UDP
-port, so that port must be reachable on every advertised address (forward it
-on the router for a public address).
+ADVERTISE_ADDRESS is an IPv4 address, a host name (resolved on every join), or
+"public" for this network's public IPv4 address, discovered with STUN. It
+defaults to UPSTREAM_HOST and public. Game traffic keeps going to the server's
+own UDP port, so that port must be reachable on every advertised address
+(forward it on the router for the public address).
 """
 import http.server
 import ipaddress
+import os
 import re
 import socket
+import struct
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -41,8 +45,63 @@ def log(msg):
     print(f"nethernet-relay: {msg}", file=sys.stderr, flush=True)
 
 
+STUN_SERVERS = [s for s in os.environ.get(
+    "STUN_SERVERS", "stun.cloudflare.com:3478 stun.l.google.com:19302").split() if s]
+PUBLIC_TTL = 300  # seconds to cache the discovered public address
+PUBLIC_RETRY = 60  # seconds to wait after a failed discovery
+_public = {"address": None, "time": 0.0}
+_public_lock = threading.Lock()
+
+
+def stun_public_ipv4(server, timeout=2.0):
+    """Ask a STUN server for this network's public IPv4 address (RFC 5389)."""
+    host, _, port = server.rpartition(":")
+    txid = os.urandom(12)
+    request = struct.pack("!HHI", 0x0001, 0, 0x2112A442) + txid
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        sock.sendto(request, (host, int(port)))
+        data, _ = sock.recvfrom(2048)
+    if len(data) < 20 or data[8:20] != txid or struct.unpack("!H", data[:2])[0] != 0x0101:
+        raise OSError("unexpected STUN response")
+    pos, end = 20, 20 + struct.unpack("!H", data[2:4])[0]
+    while pos + 4 <= min(end, len(data)):
+        attr, length = struct.unpack("!HH", data[pos:pos + 4])
+        value = data[pos + 4:pos + 4 + length]
+        if attr in (0x0020, 0x0001) and len(value) >= 8 and value[1] == 0x01:
+            raw = struct.unpack("!I", value[4:8])[0]
+            if attr == 0x0020:  # XOR-MAPPED-ADDRESS
+                raw ^= 0x2112A442
+            return str(ipaddress.IPv4Address(raw))
+        pos += 4 + length + (-length % 4)
+    raise OSError("no mapped address in STUN response")
+
+
+def public_ipv4():
+    """Return this network's public IPv4 address (cached), or None."""
+    with _public_lock:
+        if _public["address"] and time.monotonic() - _public["time"] < PUBLIC_TTL:
+            return _public["address"]
+        for server in STUN_SERVERS:
+            try:
+                address = stun_public_ipv4(server)
+            except (OSError, ValueError) as err:
+                log(f"STUN {server} failed: {err}")
+                continue
+            if address != _public["address"]:
+                log(f"public address is {address} (from {server})")
+            _public.update(address=address, time=time.monotonic())
+            return address
+        log("could not discover the public address" +
+            (f"; using the last known {_public['address']}" if _public["address"] else ""))
+        _public["time"] = time.monotonic() - PUBLIC_TTL + PUBLIC_RETRY
+        return _public["address"]
+
+
 def resolve_ipv4(name):
-    """Return the IPv4 address for an address or host name, or None."""
+    """Return the IPv4 address for an address, host name or "public", or None."""
+    if name == "public":
+        return public_ipv4()
     try:
         return str(ipaddress.IPv4Address(name))
     except ValueError:
@@ -112,7 +171,7 @@ def make_handler(upstream, advertise):
                 self.send_error(502, "upstream unreachable")
                 return
             if b"a=candidate" in data:
-                addresses = [a for a in (resolve_ipv4(n) for n in advertise) if a]
+                addresses = list(dict.fromkeys(a for a in (resolve_ipv4(n) for n in advertise) if a))
                 if addresses:
                     text, count = rewrite_sdp(data.decode("utf-8", "replace"), addresses)
                     data = text.encode("utf-8")
@@ -150,7 +209,7 @@ def parse_config(path):
                     raise ValueError(f"invalid port or upstream: {' '.join(fields[:2])}")
                 if listen in seen:
                     raise ValueError(f"port {listen} is used twice")
-                advertise = fields[2:] or [host]
+                advertise = fields[2:] or [host, "public"]
                 for name in advertise:
                     if not HOST_RE.match(name):
                         raise ValueError(f"invalid advertise address: {name}")
@@ -169,6 +228,8 @@ def main():
         log(f"no relays configured in {sys.argv[1]}; nothing to do")
         return
     servers = []
+    if any("public" in advertise for _, _, advertise in relays):
+        public_ipv4()  # discover and log the public address at startup
     for listen, upstream, advertise in relays:
         server = http.server.ThreadingHTTPServer(("", listen), make_handler(upstream, advertise))
         server.daemon_threads = True
