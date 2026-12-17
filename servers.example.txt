@@ -1,0 +1,5 @@
+# One Minecraft Bedrock server per line as host:port.
+# The port defaults to 19132 if left out. Lines starting with # are ignored.
+mc.example.com:19132
+mc.example.com:19133
+play.example.net
