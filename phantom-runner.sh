@@ -9,7 +9,8 @@
 #   3. SERVER_LIST_FILE - a local list, used when no URL is configured
 #
 # List format: one server per line as host:port (port defaults to 19132).
-# Blank lines and anything after '#' are ignored.
+# Blank lines and anything after '#' are ignored; a trailing comment such as
+# "mc.example.com:19132  # Survival" is shown as the server's name in the logs.
 
 set -uo pipefail
 
@@ -79,12 +80,18 @@ stop_all() {
 }
 trap 'stop_all; exit 0' TERM INT
 
-while IFS= read -r entry; do
+while IFS= read -r line; do
+  entry=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' <<< "$line")
+  [[ -n "$entry" ]] || continue
   [[ "$entry" == *:* ]] || entry="$entry:19132"
-  log "starting phantom for $entry"
+  label=""
+  if [[ "$line" == *'#'* ]]; then
+    label=$(sed -e 's/^[^#]*#[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$line")
+  fi
+  log "starting phantom for $entry${label:+ ($label)}"
   "$PHANTOM_BIN" -server "$entry" &
   pids+=("$!")
-done < <(clean_list "$list_file")
+done < <(tr -d '\r' < "$list_file")
 
 # If any proxy exits, stop the rest and exit non-zero so systemd restarts the
 # whole set (which also picks up any changes to the server list).

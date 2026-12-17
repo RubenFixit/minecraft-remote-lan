@@ -9,8 +9,8 @@ It runs [Phantom](https://github.com/jhead/phantom) as a systemd service on any 
 1. Create a server list with one `host:port` per line (see [`servers.example.txt`](servers.example.txt)):
 
    ```
-   mc.example.com:19132
-   mc.example.com:19133
+   mc.example.com:19132    # Survival
+   mc.example.com:19133    # Creative
    ```
 
 2. Host the list somewhere it can be downloaded, such as a [GitHub gist](https://gist.github.com) (a secret gist is fine). Use the gist's **Raw** link without the revision hash so it always serves the latest version:
@@ -63,10 +63,12 @@ Running `install.sh` again updates Phantom and the service and replaces the sett
 
 ```
 # Comments and blank lines are ignored
-mc.example.com:19132
-mc.example.com:19133
+mc.example.com:19132    # Survival
+mc.example.com:19133    # Creative
 play.example.net        # port defaults to 19132
 ```
+
+A comment at the end of a line is used as the server's name in the logs (`journalctl -u phantom-lan`). The name in the game's LAN list comes from the server itself.
 
 Every line must be a valid `host` or `host:port`. A list with any invalid line is rejected as a whole, which protects against a download that returns an error page.
 
