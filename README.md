@@ -4,6 +4,9 @@ Make remote Minecraft Bedrock servers show up as **LAN games** on your home netw
 
 It runs [Phantom](https://github.com/jhead/phantom) as a systemd service on any always-on Linux machine on the network, such as a Raspberry Pi. You give it a list of servers, and it starts one Phantom proxy per server.
 
+> [!WARNING]
+> **Doesn't work with Bedrock servers on version 1.26.51 or later.** Those servers only use the newer NetherNet network protocol, while Phantom only supports the older RakNet protocol. The servers no longer answer Phantom, so they don't appear under LAN Games, and Phantom logs `Server seems to be offline`. Joining by adding the server manually still works. I'm looking into NetherNet-capable alternatives and will update this project when I find one.
+
 ## Quick start
 
 1. Create a server list with one `host:port` per line (see [`servers.example.txt`](servers.example.txt)):
